@@ -1,9 +1,9 @@
 all:
   hosts:
-    carrier:
-      ansible_host: 192.168.XXX.XXX
-      ansible_user: XXXXXXXX
-      ansible_password: XXXXXXXX
+    webserver:
+      ansible_host: 192.168.56.102
+      ansible_user: server_artur
+      ansible_password: 123456
       ansible_become_method: sudo
-      ansible_become_pass: XXXXXXXX
+      ansible_become_pass: 123456
       ansible_ssh_common_args: '-o StrictHostKeyChecking=no'
