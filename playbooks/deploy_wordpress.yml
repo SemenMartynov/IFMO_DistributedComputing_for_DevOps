@@ -261,6 +261,14 @@
         state: started
         recreate: yes
 
+    - name: Копировать JSON Node Exporter на хост
+      copy:
+        src: ../configs/grafana
+        dest: /etc/grafana
+        owner: root
+        group: root
+        mode: '0644'
+
     - name: Запустить Grafana
       docker_container:
         name: grafana
@@ -276,6 +284,11 @@
           GF_USERS_ALLOW_SIGN_UP: "false"
         volumes:
           - grafana_data:/var/lib/grafana
+          - /etc/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+          - /etc/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards.yml:ro
+
+    
+
           
         
           
