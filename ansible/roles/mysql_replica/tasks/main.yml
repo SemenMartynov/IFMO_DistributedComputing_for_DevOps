@@ -11,32 +11,33 @@
     timeout: 60
     state: started
 
-- name: Создать пользователя репликации на мастере MySQL
-  community.mysql.mysql_query:
-    login_host: 127.0.0.1
-    login_port: 3306
+- name: Создать пользователя репликации на мастере
+  community.mysql.mysql_user:
+    name: replicator
+    host: "%"
+    password: "{{ replication_password }}"
+    priv: "*.*:REPLICATION SLAVE"
+    state: present
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    query: "CREATE USER IF NOT EXISTS 'replicator'@'%' IDENTIFIED BY '{{ replication_password }}';"
+    login_host: 127.0.0.1
+    login_port: 3306
   become: yes
 
-- name: Выдать права репликации пользователю replicator
+- name: Получить статус мастера
   community.mysql.mysql_query:
-    login_host: 127.0.0.1
-    login_port: 3306
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    query: "GRANT REPLICATION SLAVE ON *.* TO 'replicator'@'%';"
+    login_host: 127.0.0.1
+    login_port: 3306
+    query: "SHOW MASTER STATUS"
+  register: master_status
   become: yes
 
-- name: Применить изменения привилегий
-  community.mysql.mysql_query:
-    login_host: 127.0.0.1
-    login_port: 3306
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
-    query: "FLUSH PRIVILEGES;"
-  become: yes
+- name: Установить переменные для лог-файла и позиции
+  ansible.builtin.set_fact:
+    master_log_file: "{{ master_status.query_result[0].File }}"
+    master_log_pos: "{{ master_status.query_result[0].Position }}"
 
 - name: Получить информацию о контейнере mysql_replica
   community.docker.docker_container_info:
@@ -44,28 +45,38 @@
   register: replica_container_info
   become: yes
 
-- name: Ожидаем доступности порта MySQL на мастере (3306)
+- name: Ждать пока MySQL реплика будет доступна
   ansible.builtin.wait_for:
     host: 127.0.0.1
-    port: 3306
+    port: 3307
     delay: 10
     timeout: 60
     state: started
 
-- name: Настроить репликацию на реплике MySQL через модуль mysql_replication
+- name: Выполнить CHANGE MASTER на реплике
   community.mysql.mysql_replication:
-    login_host: 127.0.0.1
-    login_port: 3307
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    primary_host: mysql_master
-    primary_port: 3306
-    primary_user: replicator
-    primary_password: "{{ replication_password }}"
-    primary_use_gtid: current_pos
+    login_host: 127.0.0.1
+    login_port: 3307
+    mode: changemaster
+    master_host: 127.0.0.1
+    master_port: 3306
+    master_user: replicator
+    master_password: "{{ replication_password }}"
+    master_log_file: "{{ master_log_file }}"
+    master_log_pos: "{{ master_log_pos }}"
+  become: yes
+
+- name: Запустить репликацию на реплике
+  community.mysql.mysql_replication:
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    login_host: 127.0.0.1
+    login_port: 3307
     mode: startreplica
   register: replication_setup_result
-  become: true
+  become: yes
 
 - name: Вывести результат настройки репликации
   debug:
@@ -73,3 +84,17 @@
       Changed: {{ replication_setup_result.changed }}
       Failed: {{ replication_setup_result.failed }}
       Msg: {{ replication_setup_result.msg | default('') }}
+
+- name: Проверить статус репликации на реплике
+  community.mysql.mysql_query:
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    login_host: 127.0.0.1
+    login_port: 3307
+    query: "SHOW SLAVE STATUS"
+  register: replica_status
+  become: yes
+
+- name: Показать статус репликации
+  debug:
+    msg: "{{ replica_status.query_result[0] }}"
