@@ -68,7 +68,7 @@
     login_password: "{{ mysql_root_password }}"
     login_host: 127.0.0.1
     login_port: 3307
-    mode: changemaster
+    mode: changeprimary
     master_host: 127.0.0.1
     master_port: 3306
     master_user: replicator
