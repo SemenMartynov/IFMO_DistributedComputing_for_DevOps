@@ -34,10 +34,19 @@
   register: master_status
   become: yes
 
+- name: Отладка показать статус мастера
+  debug:
+    var: master_status.query_result
+
+- name: Проверить, что мастер вернул статус
+  fail:
+    msg: "SHOW MASTER STATUS ничего не вернул. Возможно, binlog не включен на мастере."
+  when: master_status.query_result | length == 0
+
 - name: Установить переменные для лог-файла и позиции
-  ansible.builtin.set_fact:
-    master_log_file: "{{ master_status.query_result[0]['FILE'] }}"
-    master_log_pos: "{{ master_status.query_result[0]['POSITION'] }}"
+  set_fact:
+    master_log_file: "{{ master_status.query_result[0]['File'] }}"
+    master_log_pos: "{{ master_status.query_result[0]['Position'] }}"
 
 - name: Получить информацию о контейнере mysql_replica
   community.docker.docker_container_info:
