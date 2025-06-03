@@ -32,6 +32,9 @@
     login_port: 3306
     mode: getprimary
   register: master_status
+  retries: 5
+  delay: 5
+  until: master_status.primary is defined and master_status.primary.File is defined
   become: yes
 
 - name: Отладка показать статус мастера
