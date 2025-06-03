@@ -34,9 +34,9 @@
   register: master_status
   become: yes
 
-- name: Отладка показать статус мастера
+- name: Отладка показать полный статус мастера
   debug:
-    var: master_status.primary
+    var: master_status
 
 - name: Установить переменные для лог-файла и позиции
   set_fact:
