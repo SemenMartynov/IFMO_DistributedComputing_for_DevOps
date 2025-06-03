@@ -98,3 +98,4 @@
 - name: Показать статус репликации
   debug:
     msg: "{{ replica_status.query_result[0] }}"
+
