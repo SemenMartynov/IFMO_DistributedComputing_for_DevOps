@@ -36,17 +36,17 @@
 
 - name: Отладка показать статус мастера
   debug:
-    var: master_status.query_result
+    var: master_status.primary
 
 - name: Проверить, что мастер вернул статус
   fail:
     msg: "SHOW MASTER STATUS ничего не вернул. Возможно, binlog не включен на мастере."
-  when: master_status.query_result | length == 0
+  when: master_status.primary is not defined
 
 - name: Установить переменные для лог-файла и позиции
   set_fact:
-    master_log_file: "{{ master_status.replication_info.File }}"
-    master_log_pos: "{{ master_status.replication_info.Position }}"
+    master_log_file: "{{ master_status.primary.File }}"
+    master_log_pos: "{{ master_status.primary.Position }}"
 
 - name: Получить информацию о контейнере mysql_replica
   community.docker.docker_container_info:
