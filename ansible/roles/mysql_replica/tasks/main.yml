@@ -40,8 +40,8 @@
 
 - name: Установить переменные для лог-файла и позиции
   set_fact:
-    master_log_file: "{{ master_status.primary.File }}"
-    master_log_pos: "{{ master_status.primary.Position }}"
+    master_log_file: "{{ master_status.File }}"
+    master_log_pos: "{{ master_status.Position }}"
 
 - name: Получить информацию о контейнере mysql_replica
   community.docker.docker_container_info:
