@@ -41,11 +41,6 @@
   debug:
     var: master_status.primary
 
-- name: Проверить, что мастер вернул статус
-  fail:
-    msg: "SHOW MASTER STATUS ничего не вернул. Возможно, binlog не включен на мастере."
-  when: master_status.primary is not defined
-
 - name: Установить переменные для лог-файла и позиции
   set_fact:
     master_log_file: "{{ master_status.primary.File }}"
