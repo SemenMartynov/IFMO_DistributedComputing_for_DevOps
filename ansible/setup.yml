@@ -121,7 +121,7 @@
       community.docker.docker_compose_v2:
         project_src: /opt/wordpress
         state: present
-        pull: yes
+        pull: always
         recreate: always
         remove_orphans: yes
       become: yes
