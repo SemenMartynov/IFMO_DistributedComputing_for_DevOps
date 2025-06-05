@@ -139,23 +139,26 @@
       community.docker.docker_compose_v2:
         project_src: /opt/wordpress
         state: present
-        pull: always
+        pull: 'always'
         recreate: always
         remove_orphans: yes
+        wait: yes
+        wait_timeout: 600
       become: yes
 
-    - name: Дополнительное ожидание доступности MySQL Master (после Compose)
+    - name: Ожидание доступности MySQL Master (после Compose)
       community.mysql.mysql_info:
         login_user: root
         login_password: "{{ mysql_root_password }}"
-        login_host: mysql_master
+        login_host: localhost
         login_port: 3306
       register: mysql_master_reachable
       until: mysql_master_reachable is success
       retries: 30
       delay: 10
+      become: yes
 
-    - name: Создание пользователя для репликации на Мастере (перенесено из роли)
+    - name: Создание пользователя для репликации на Мастере
       community.mysql.mysql_user:
         name: replicator
         password: "{{ replication_password }}"
@@ -164,16 +167,16 @@
         state: present
         login_user: root
         login_password: "{{ mysql_root_password }}"
-        login_host: mysql_master
+        login_host: localhost # ИСПРАВЛЕНО
         login_port: 3306
       become: yes
 
-    - name: Получение позиции бинарного лога Мастера (перенесено из роли)
+    - name: Получение позиции бинарного лога Мастера
       community.mysql.mysql_replication:
         mode: getprimary
         login_user: root
         login_password: "{{ mysql_root_password }}"
-        login_host: mysql_master
+        login_host: localhost
         login_port: 3306
       register: master_status_output
       become: yes
@@ -184,24 +187,25 @@
         master_log_pos: "{{ master_status_output.Position }}"
       become: yes
 
-    - name: Дополнительное ожидание доступности MySQL Replica (после Compose)
+    - name: Ожидание доступности MySQL Replica (после Compose)
       community.mysql.mysql_info:
         login_user: root
         login_password: "{{ mysql_root_password }}"
-        login_host: mysql_replica
-        login_port: 3306
+        login_host: localhost
+        login_port: 3307
       register: mysql_replica_reachable
       until: mysql_replica_reachable is success
       retries: 30
       delay: 10
+      become: yes
 
-    - name: Настройка репликации на Replica (CHANGE PRIMARY TO) (перенесено из роли)
+    - name: Настройка репликации на Replica (CHANGE PRIMARY TO)
       community.mysql.mysql_replication:
         mode: changeprimary
         login_user: root
         login_password: "{{ mysql_root_password }}"
-        login_host: mysql_replica
-        login_port: 3306
+        login_host: localhost
+        login_port: 3307
         primary_host: 'mysql_master'
         primary_user: 'replicator'
         primary_password: "{{ replication_password }}"
@@ -210,22 +214,22 @@
         primary_log_pos: "{{ hostvars[inventory_hostname]['master_log_pos'] }}"
       become: yes
 
-    - name: Запуск репликации на Replica (START REPLICA) (перенесено из роли)
+    - name: Запуск репликации на Replica (START REPLICA)
       community.mysql.mysql_replication:
         mode: startreplica
         login_user: root
         login_password: "{{ mysql_root_password }}"
-        login_host: mysql_replica
-        login_port: 3306
+        login_host: localhost
+        login_port: 3307
       become: yes
 
-    - name: Проверка статуса репликации на Replica (GET REPLICA) (перенесено из роли)
+    - name: Проверка статуса репликации на Replica (GET REPLICA)
       community.mysql.mysql_replication:
         mode: getreplica
         login_user: root
         login_password: "{{ mysql_root_password }}"
-        login_host: mysql_replica
-        login_port: 3306
+        login_host: localhost
+        login_port: 3307
       register: slave_status
       until: "slave_status.Slave_IO_Running == 'Yes' and slave_status.Slave_SQL_Running == 'Yes'"
       retries: 30
