@@ -48,17 +48,17 @@
 
 - name: Настройка репликации на Replica (CHANGE MASTER TO с mysql_replication)
   community.mysql.mysql_replication:
-    mode: changemaster
+    mode: changeprimary
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    host: localhost
-    port: 3307
-    master_host: 'mysql_master'
-    master_user: 'replicator'
-    master_password: "{{ replication_password }}"
-    master_port: 3306
-    master_log_file: "{{ hostvars[inventory_hostname]['master_log_file'] }}"
-    master_log_pos: "{{ hostvars[inventory_hostname]['master_log_pos'] }}"
+    login_host: localhost
+    login_port: 3307
+    primary_host: 'mysql_master'
+    primary_user: 'replicator'
+    primary_password: "{{ replication_password }}"
+    primary_port: 3306
+    primary_log_file: "{{ hostvars[inventory_hostname]['master_log_file'] }}"
+    primary_log_pos: "{{ hostvars[inventory_hostname]['master_log_pos'] }}"
   become: yes
 
 - name: Запуск репликации на Replica (START SLAVE с mysql_replication)
@@ -66,8 +66,8 @@
     mode: startreplica
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    host: localhost
-    port: 3307
+    login_host: localhost
+    login_port: 3307
   become: yes
 
 - name: Проверка статуса репликации на Replica (GET REPLICA с mysql_replication)
@@ -75,8 +75,8 @@
     mode: getreplica
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    host: localhost
-    port: 3307
+    login_host: localhost
+    login_port: 3307
   register: slave_status
   until: "slave_status.Slave_IO_Running == 'Yes' and slave_status.Slave_SQL_Running == 'Yes'"
   retries: 30
