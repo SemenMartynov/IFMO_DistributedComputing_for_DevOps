@@ -1,3 +1,4 @@
+# ansible/setup.yml (Исправленный главный плейбук)
 - name: Подготовка хоста, развертывание MySQL и WordPress с репликацией
   hosts: wordpress
   become: yes
@@ -88,54 +89,114 @@
         state: directory
         mode: '0755'
 
-    - name: Создание Docker сети для MySQL и WordPress
-      community.docker.docker_network:
-        name: wp_network
-        state: present
+    - name: Развертывание конфига мастера (master.cnf)
+      ansible.builtin.template:
+        src: "roles/mysql_master/templates/master.cnf.j2"
+        dest: "/opt/wordpress/config/master.cnf"
+        mode: '0644'
 
-    - name: Создание Docker volume для MySQL Master
-      community.docker.docker_volume:
-        name: mysql_master_data
-        state: present
+    - name: Развертывание конфига реплики (replica.cnf)
+      ansible.builtin.template:
+        src: "roles/mysql_replica/templates/replica.cnf.j2"
+        dest: "/opt/wordpress/config/replica.cnf"
+        mode: '0644'
 
-    - name: Создание Docker volume для MySQL Replica
-      community.docker.docker_volume:
-        name: mysql_replica_data
-        state: present
-
-    - name: Вызов роли mysql_master
-      ansible.builtin.include_role:
-        name: mysql_master
-      vars:
-        mysql_root_password: "{{ mysql_root_password }}"
-        replication_password: "{{ replication_password }}"
-        wp_db_user: "{{ wp_db_user }}"
-        wp_db_password: "{{ wp_db_password }}"
-        wp_db_name: "{{ wp_db_name }}"
-
-    - name: Вызов роли mysql_replica
-      ansible.builtin.include_role:
-        name: mysql_replica
-      vars:
-        mysql_root_password: "{{ mysql_root_password }}"
-        replication_password: "{{ replication_password }}"
-        wp_db_user: "{{ wp_db_user }}"
-        wp_db_password: "{{ wp_db_password }}"
-        wp_db_name: "{{ wp_db_name }}"
-
-    # --- Задачи по развертыванию WordPress (после настройки MySQL) ---
-    - name: Создание Docker volume для WordPress
-      community.docker.docker_volume:
-        name: wordpress_data
-        state: present
-
-    - name: Копирование docker-compose.yml (только для WP)
+    - name: Копирование docker-compose.yml (для всего стека)
       ansible.builtin.template:
         src: "docker-compose.yml.j2"
         dest: "/opt/wordpress/docker-compose.yml"
         mode: '0644'
 
-    - name: Запуск WordPress контейнера с Docker Compose
+    - name: Запуск MySQL и WordPress контейнеров с Docker Compose
       community.docker.docker_compose_v2:
         project_src: /opt/wordpress
         state: present
+
+    - name: Дополнительное ожидание доступности MySQL Master (после Compose)
+      community.mysql.mysql_info:
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: mysql_master
+        login_port: 3306
+      register: mysql_master_reachable
+      until: mysql_master_reachable is success
+      retries: 30
+      delay: 10
+
+    - name: Создание пользователя для репликации на Мастере (перенесено из роли)
+      community.mysql.mysql_user:
+        name: replicator
+        password: "{{ replication_password }}"
+        priv: "*.*:REPLICATION SLAVE"
+        host: '%'
+        state: present
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: mysql_master
+        login_port: 3306
+      become: yes
+
+    - name: Получение позиции бинарного лога Мастера (перенесено из роли)
+      community.mysql.mysql_replication:
+        mode: getprimary
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: mysql_master
+        login_port: 3306
+      register: master_status_output
+      become: yes
+
+    - name: Сохранение Master Log File и Position в факты для использования в других ролях
+      set_fact:
+        master_log_file: "{{ master_status_output.File }}"
+        master_log_pos: "{{ master_status_output.Position }}"
+      become: yes
+
+    - name: Дополнительное ожидание доступности MySQL Replica (после Compose)
+      community.mysql.mysql_info:
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: mysql_replica
+        login_port: 3306
+      register: mysql_replica_reachable
+      until: mysql_replica_reachable is success
+      retries: 30
+      delay: 10
+
+    - name: Настройка репликации на Replica (CHANGE PRIMARY TO) (перенесено из роли)
+      community.mysql.mysql_replication:
+        mode: changeprimary
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: mysql_replica
+        login_port: 3306
+        primary_host: 'mysql_master'
+        primary_user: 'replicator'
+        primary_password: "{{ replication_password }}"
+        primary_port: 3306
+        primary_log_file: "{{ hostvars[inventory_hostname]['master_log_file'] }}"
+        primary_log_pos: "{{ hostvars[inventory_hostname]['master_log_pos'] }}"
+      become: yes
+
+    - name: Запуск репликации на Replica (START REPLICA) (перенесено из роли)
+      community.mysql.mysql_replication:
+        mode: startreplica
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: mysql_replica
+        login_port: 3306
+      become: yes
+
+    - name: Проверка статуса репликации на Replica (GET REPLICA) (перенесено из роли)
+      community.mysql.mysql_replication:
+        mode: getreplica
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: mysql_replica
+        login_port: 3306
+      register: slave_status
+      until: "slave_status.Slave_IO_Running == 'Yes' and slave_status.Slave_SQL_Running == 'Yes'"
+      retries: 30
+      delay: 5
+      failed_when: "slave_status.Last_SQL_Error is defined and slave_status.Last_SQL_Error != ''"
+      become: yes
