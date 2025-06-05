@@ -107,6 +107,12 @@
         dest: "/opt/wordpress/docker-compose.yml"
         mode: '0644'
 
+    - name: DEBUG Вывод содержимого скопированного docker-compose.yml
+      ansible.builtin.debug:
+        msg: "{{ lookup('ansible.builtin.file', '/opt/wordpress/docker-compose.yml') }}"
+      delegate_to: "{{ inventory_hostname }}"
+      run_once: true
+
     - name: Запуск MySQL и WordPress контейнеров с Docker Compose
       community.docker.docker_compose_v2:
         project_src: /opt/wordpress
