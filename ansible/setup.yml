@@ -1,4 +1,3 @@
-# ansible/setup.yml
 - name: Подготовка хоста, развертывание MySQL и WordPress с репликацией
   hosts: wordpress
   become: yes
@@ -29,6 +28,7 @@
         name: wp_network
         state: absent
       ignore_errors: yes
+
     - name: Обновить кеш apt
       ansible.builtin.apt:
         update_cache: yes
@@ -103,15 +103,9 @@
         name: mysql_replica_data
         state: present
 
-  roles:
-    - role: mysql_master
-      vars:
-        mysql_root_password: "{{ mysql_root_password }}"
-        replication_password: "{{ replication_password }}"
-        wp_db_user: "{{ wp_db_user }}"
-        wp_db_password: "{{ wp_db_password }}"
-        wp_db_name: "{{ wp_db_name }}"
-    - role: mysql_replica
+    - name: Вызов роли mysql_master
+      ansible.builtin.include_role:
+        name: mysql_master
       vars:
         mysql_root_password: "{{ mysql_root_password }}"
         replication_password: "{{ replication_password }}"
@@ -119,7 +113,17 @@
         wp_db_password: "{{ wp_db_password }}"
         wp_db_name: "{{ wp_db_name }}"
 
-  tasks:
+    - name: Вызов роли mysql_replica
+      ansible.builtin.include_role:
+        name: mysql_replica
+      vars:
+        mysql_root_password: "{{ mysql_root_password }}"
+        replication_password: "{{ replication_password }}"
+        wp_db_user: "{{ wp_db_user }}"
+        wp_db_password: "{{ wp_db_password }}"
+        wp_db_name: "{{ wp_db_name }}"
+
+    # --- Задачи по развертыванию WordPress (после настройки MySQL) ---
     - name: Создание Docker volume для WordPress
       community.docker.docker_volume:
         name: wordpress_data

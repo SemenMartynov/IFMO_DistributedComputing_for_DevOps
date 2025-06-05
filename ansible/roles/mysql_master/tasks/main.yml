@@ -48,8 +48,6 @@
     state: present
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    host: localhost
-    port: 3306
   become: yes
 
 - name: Получение позиции бинарного лога Мастера (используем mysql_replication)
@@ -57,8 +55,8 @@
     mode: getmaster
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    host: localhost
-    port: 3306
+    login_host: localhost
+    login_port: 3306
   register: master_status_output
   become: yes
 
