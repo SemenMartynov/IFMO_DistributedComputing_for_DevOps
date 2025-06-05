@@ -107,20 +107,24 @@
         dest: "/opt/wordpress/docker-compose.yml"
         mode: '0644'
 
-    - name: DEBUG Вывод содержимого скопированного docker-compose.yml с удаленного хоста
-      ansible.builtin.slurp:
-        src: "/opt/wordpress/docker-compose.yml"
-      register: remote_compose_file_content
-      become: yes
-
-    - name: DEBUG Декодированное содержимое docker-compose.yml
-      ansible.builtin.debug:
-        msg: "{{ remote_compose_file_content.content | b64decode }}"
+#    - name: DEBUG Вывод содержимого скопированного docker-compose.yml с удаленного хоста
+#      ansible.builtin.slurp:
+#        src: "/opt/wordpress/docker-compose.yml"
+#      register: remote_compose_file_content
+#      become: yes
+#
+#    - name: DEBUG Декодированное содержимое docker-compose.yml
+#      ansible.builtin.debug:
+#        msg: "{{ remote_compose_file_content.content | b64decode }}"
 
     - name: Запуск MySQL и WordPress контейнеров с Docker Compose
       community.docker.docker_compose_v2:
         project_src: /opt/wordpress
         state: present
+        pull: yes
+        recreate: always
+        remove_orphans: yes
+      become: yes
 
     - name: Дополнительное ожидание доступности MySQL Master (после Compose)
       community.mysql.mysql_info:

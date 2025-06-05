@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   mysql_master:
     image: mysql:5.7
@@ -80,3 +78,4 @@ volumes:
 
 networks:
   wp_network:
+    external: true
