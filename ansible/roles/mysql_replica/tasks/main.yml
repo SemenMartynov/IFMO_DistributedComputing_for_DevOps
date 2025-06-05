@@ -1,104 +1,90 @@
-- name: Получить информацию о контейнере mysql_master
-  community.docker.docker_container_info:
-    name: mysql_master
-  register: master_container_info
+- name: Развертывание конфига реплики (replica.cnf)
+  ansible.builtin.template:
+    src: "replica.cnf.j2"
+    dest: "/opt/wordpress/config/replica.cnf"
+    mode: '0644'
   become: yes
 
-- name: Ждать пока MySQL мастер будет доступен
-  ansible.builtin.wait_for:
-    host: 127.0.0.1
-    port: 3306
-    timeout: 60
+- name: Запуск MySQL Replica контейнера
+  community.docker.docker_container:
+    name: mysql_replica
+    image: mysql:5.7
+    env:
+      MYSQL_ROOT_PASSWORD: "{{ mysql_root_password }}"
+    command:
+      - --bind-address=0.0.0.0
+      - --server-id=2
+      - --log_bin=mysql-bin
+      - --relay_log=mysql-relay-bin.log
+      - --gtid_mode=ON
+      - --enforce_gtid_consistency=ON
+      - --log_slave_updates=ON
+      - --read_only=ON
+      - --skip-slave-start=ON
+    volumes:
+      - mysql_replica_data:/var/lib/mysql
+      - /opt/wordpress/config/replica.cnf:/etc/mysql/conf.d/config.cnf
+    networks:
+      - name: wp_network
+    ports:
+      - "3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     state: started
-
-- name: Создать пользователя репликации на мастере
-  community.mysql.mysql_user:
-    name: replicator
-    host: "%"
-    password: "{{ replication_password }}"
-    priv: "*.*:REPLICATION SLAVE"
-    state: present
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
-    login_host: 127.0.0.1
-    login_port: 3306
+    restart_policy: unless-stopped
   become: yes
 
-- name: Получить статус мастера (binlog файл и позиция)
-  community.mysql.mysql_replication:
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
-    login_host: 127.0.0.1
-    login_port: 3306
-    mode: getprimary
-  register: master_status
-  become: yes
-
-- name: Отладка показать полный статус мастера
-  debug:
-    var: master_status
-
-- name: Установить переменные для лог-файла и позиции
-  set_fact:
-    master_log_file: "{{ master_status.File }}"
-    master_log_pos: "{{ master_status.Position }}"
-
-- name: Получить информацию о контейнере mysql_replica
+- name: Ожидание готовности MySQL Replica (через healthcheck)
   community.docker.docker_container_info:
     name: mysql_replica
-  register: replica_container_info
+  register: mysql_replica_status
+  until: "mysql_replica_status.container.State.Running and mysql_replica_status.container.State.Health.Status == 'healthy'"
+  retries: 20
+  delay: 5
   become: yes
 
-- name: Ждать пока MySQL реплика будет доступна
-  ansible.builtin.wait_for:
-    host: 127.0.0.1
+- name: Настройка репликации на Replica (CHANGE MASTER TO с mysql_replication)
+  community.mysql.mysql_replication:
+    mode: changemaster
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    host: localhost
     port: 3307
-    delay: 10
-    timeout: 60
-    state: started
-
-- name: Выполнить CHANGE MASTER на реплике
-  community.mysql.mysql_replication:
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
-    login_host: 127.0.0.1
-    login_port: 3307
-    mode: changeprimary
-    master_host: mysql_master
-    master_port: 3306
-    master_user: replicator
+    master_host: 'mysql_master'
+    master_user: 'replicator'
     master_password: "{{ replication_password }}"
-    master_log_file: "{{ master_log_file }}"
-    master_log_pos: "{{ master_log_pos }}"
+    master_port: 3306
+    master_log_file: "{{ hostvars[inventory_hostname]['master_log_file'] }}"
+    master_log_pos: "{{ hostvars[inventory_hostname]['master_log_pos'] }}"
   become: yes
 
-- name: Запустить репликацию на реплике
+- name: Запуск репликации на Replica (START SLAVE с mysql_replication)
   community.mysql.mysql_replication:
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
-    login_host: 127.0.0.1
-    login_port: 3307
     mode: startreplica
-  register: replication_setup_result
-  become: yes
-
-- name: Вывести результат настройки репликации
-  debug:
-    msg: |
-      Changed: {{ replication_setup_result.changed }}
-      Failed: {{ replication_setup_result.failed }}
-      Msg: {{ replication_setup_result.msg | default('') }}
-
-- name: Проверить статус репликации на реплике
-  community.mysql.mysql_query:
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    login_host: 127.0.0.1
-    login_port: 3307
-    query: "SHOW SLAVE STATUS"
-  register: replica_status
+    host: localhost
+    port: 3307
   become: yes
 
-- name: Показать статус репликации
+- name: Проверка статуса репликации на Replica (GET REPLICA с mysql_replication)
+  community.mysql.mysql_replication:
+    mode: getreplica
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    host: localhost
+    port: 3307
+  register: slave_status
+  until: "slave_status.Slave_IO_Running == 'Yes' and slave_status.Slave_SQL_Running == 'Yes'"
+  retries: 30
+  delay: 5
+  failed_when: "slave_status.Last_SQL_Error is defined and slave_status.Last_SQL_Error != ''"
+  become: yes
+
+- name: Вывести ошибку репликации, если она есть
   debug:
-    msg: "{{ replica_status.query_result[0] }}"
+    var: slave_status.Last_SQL_Error
+  when: "slave_status.Last_SQL_Error is defined and slave_status.Last_SQL_Error != ''"
