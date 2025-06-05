@@ -3,30 +3,48 @@
   hosts: wordpress
   become: yes
   tasks:
-    - name: ОСТАНОВКА И УДАЛЕНИЕ СУЩЕСТВУЮЩИХ DOCKER-КОНТЕЙНЕРОВ
+    - name: Удаление старого WordPress контейнера, если существует
       community.docker.docker_container:
-        name: "{{ item }}"
+        name: wp_app
         state: absent
-        force_ipv4: yes
-      loop:
-        - wp_app
-        - mysql_master
-        - mysql_replica
+        force_kill: yes
       ignore_errors: yes
 
-    - name: УДАЛЕНИЕ СУЩЕСТВУЮЩИХ DOCKER-ТОМОВ (VOLUMES)
-      community.docker.docker_volume:
-        name: "{{ item }}"
+    - name: Удаление старого MySQL Master контейнера, если существует
+      community.docker.docker_container:
+        name: mysql_master
         state: absent
-      loop:
-        - wordpress_data
-        - mysql_master_data
-        - mysql_replica_data
+        force_kill: yes
       ignore_errors: yes
 
-    - name: УДАЛЕНИЕ СУЩЕСТВУЮЩЕЙ DOCKER-СЕТИ
+    - name: Удаление старого MySQL Replica контейнера, если существует
+      community.docker.docker_container:
+        name: mysql_replica
+        state: absent
+        force_kill: yes
+      ignore_errors: yes
+
+    - name: Удаление старой Docker сети 'wp_network', если существует (после удаления контейнеров)
       community.docker.docker_network:
         name: wp_network
+        state: absent
+      ignore_errors: yes
+
+    - name: Удаление Docker volume для MySQL Master, если существует
+      community.docker.docker_volume:
+        name: mysql_master_data
+        state: absent
+      ignore_errors: yes
+
+    - name: Удаление Docker volume для MySQL Replica, если существует
+      community.docker.docker_volume:
+        name: mysql_replica_data
+        state: absent
+      ignore_errors: yes
+
+    - name: Удаление Docker volume для WordPress, если существует
+      community.docker.docker_volume:
+        name: wordpress_data
         state: absent
       ignore_errors: yes
 
