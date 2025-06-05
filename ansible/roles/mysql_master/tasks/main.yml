@@ -44,12 +44,12 @@
     name: replicator
     password: "{{ replication_password }}"
     priv: "*.*:REPLICATION SLAVE"
-    host: '%'
+    host: '%' # Это параметр для создаваемого пользователя, указывающий, откуда он может подключаться
     state: present
     login_user: root
     login_password: "{{ mysql_root_password }}"
-    host: localhost
-    port: 3306
+    login_host: localhost
+    login_port: 3306
   become: yes
 
 - name: Получение позиции бинарного лога Мастера (используем mysql_replication)
