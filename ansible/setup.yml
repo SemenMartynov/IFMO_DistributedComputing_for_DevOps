@@ -113,6 +113,10 @@
       register: remote_compose_file_content
       become: yes
 
+    - name: DEBUG Декодированное содержимое docker-compose.yml
+      ansible.builtin.debug:
+        msg: "{{ remote_compose_file_content.content | b64decode }}"
+
     - name: Запуск MySQL и WordPress контейнеров с Docker Compose
       community.docker.docker_compose_v2:
         project_src: /opt/wordpress
