@@ -44,30 +44,12 @@
     name: replicator
     password: "{{ replication_password }}"
     priv: "*.*:REPLICATION SLAVE"
-    host: '%' # Это параметр для создаваемого пользователя, указывающий, откуда он может подключаться
+    host: '%'
     state: present
     login_user: root
     login_password: "{{ mysql_root_password }}"
     login_host: localhost
     login_port: 3306
-  become: yes
-
-- name: Получение позиции бинарного лога Мастера (используем mysql_replication)
-  community.mysql.mysql_replication:
-    mode: getprimary
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
-    host: localhost
-    port: 3306
-  register: master_status_output
-  become: yes
-
-- name: Сохранение Master Log File и Position в факты для использования в других ролях
-  set_fact:
-    master_log_file: "{{ master_status_output.File }}"
-    master_log_pos: "{{ master_status_output.Position }}"
-    login_user: root
-    login_password: "{{ mysql_root_password }}"
   become: yes
 
 - name: Получение позиции бинарного лога Мастера (используем mysql_replication)
