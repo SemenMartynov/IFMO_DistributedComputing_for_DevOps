@@ -4,7 +4,7 @@ services:
   mysql_master:
     image: mysql:5.7
     container_name: mysql_master
-    env:
+    environment:
       MYSQL_ROOT_PASSWORD: "{{ mysql_root_password }}"
       MYSQL_DATABASE: "{{ wp_db_name }}"
       MYSQL_USER: "{{ wp_db_user }}"
@@ -26,7 +26,7 @@ services:
   mysql_replica:
     image: mysql:5.7
     container_name: mysql_replica
-    env:
+    environment:
       MYSQL_ROOT_PASSWORD: "{{ mysql_root_password }}"
     command:
       - --bind-address=0.0.0.0
