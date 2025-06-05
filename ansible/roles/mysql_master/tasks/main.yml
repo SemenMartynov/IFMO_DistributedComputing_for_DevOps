@@ -54,7 +54,7 @@
 
 - name: Получение позиции бинарного лога Мастера (используем mysql_replication)
   community.mysql.mysql_replication:
-    mode: getmaster
+    mode: getprimary
     login_user: root
     login_password: "{{ mysql_root_password }}"
     host: localhost
@@ -72,7 +72,7 @@
 
 - name: Получение позиции бинарного лога Мастера (используем mysql_replication)
   community.mysql.mysql_replication:
-    mode: getmaster
+    mode: getprimary
     login_user: root
     login_password: "{{ mysql_root_password }}"
     login_host: localhost
