@@ -46,6 +46,18 @@
   delay: 5
   become: yes
 
+- name: Ожидание доступности MySQL Replica
+  community.mysql.mysql_info:
+    login_user: root
+    login_password: "{{ mysql_root_password }}"
+    login_host: localhost
+    login_port: 3307
+  register: mysql_replica_reachable
+  until: mysql_replica_reachable is success
+  retries: 30
+  delay: 10
+  become: yes
+
 - name: Настройка репликации на Replica (CHANGE MASTER TO с mysql_replication)
   community.mysql.mysql_replication:
     mode: changeprimary
