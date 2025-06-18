@@ -1,0 +1,275 @@
+- name: Подготовка хоста, развертывание MySQL и WordPress с репликацией
+  hosts: wordpress
+  become: yes
+  tasks:
+    - name: Обновить кеш apt
+      ansible.builtin.apt:
+        update_cache: yes
+
+    - name: Установить зависимости для Docker
+      ansible.builtin.apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - software-properties-common
+        state: present
+
+    - name: Добавить GPG ключ Docker
+      ansible.builtin.apt_key:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        state: present
+
+    - name: Добавить репозиторий Docker
+      ansible.builtin.apt_repository:
+        repo: deb [arch=amd64] https://download.docker.com/linux/ubuntu focal stable
+        state: present
+
+    - name: Установить Docker пакеты
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+        state: present
+
+    - name: Запустить и включить Docker сервис
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Установить python3-pip (для Ansible Docker модулей)
+      ansible.builtin.apt:
+        name: python3-pip
+        state: present
+
+    - name: Установить docker-compose-plugin
+      ansible.builtin.apt:
+        name: docker-compose-plugin
+        state: present
+      ignore_errors: yes
+
+    - name: Установить библиотеку PyMySQL через apt
+      ansible.builtin.apt:
+        name: python3-pymysql
+        state: present
+
+    - name: Установить MySQL клиентские утилиты (mysqldump, mysql) на хост
+      ansible.builtin.apt:
+        name: mysql-client
+        state: present
+
+    - name: Создание директории для SQL скриптов инициализации MySQL
+      ansible.builtin.file:
+        path: /opt/wordpress/init_scripts
+        state: directory
+        mode: '0755'
+      become: yes
+
+    - name: Копирование SQL-скрипта инициализации MySQL Master
+      ansible.builtin.template:
+        src: "files/mysql_master_init.sql.j2"
+        dest: "/opt/wordpress/init_scripts/mysql_master_init.sql"
+        mode: '0644'
+      become: yes
+
+    - name: Создание директории конфигов для MySQL и WordPress
+      ansible.builtin.file:
+        path: /opt/wordpress/config
+        state: directory
+        mode: '0755'
+
+    - name: Развертывание конфига мастера (master.cnf)
+      ansible.builtin.template:
+        src: "roles/mysql_master/templates/master.cnf.j2"
+        dest: "/opt/wordpress/config/master.cnf"
+        mode: '0644'
+
+    - name: Развертывание конфига реплики (replica.cnf)
+      ansible.builtin.template:
+        src: "roles/mysql_replica/templates/replica.cnf.j2"
+        dest: "/opt/wordpress/config/replica.cnf"
+        mode: '0644'
+
+    - name: Создание директорий для Prometheus
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - /opt/wordpress/prometheus
+        - /opt/wordpress/grafana/provisioning/dashboards
+        - /opt/wordpress/grafana/provisioning/datasources
+      become: yes
+
+    - name: Копирование конфигурации Prometheus
+      ansible.builtin.template:
+        src: "templates/prometheus.yml.j2"
+        dest: "/opt/wordpress/prometheus/prometheus.yml"
+        mode: '0644'
+      become: yes
+
+    - name: Копирование конфигурации источника данных Grafana
+      ansible.builtin.template:
+        src: "templates/grafana/datasources/datasource.yml.j2"
+        dest: "/opt/wordpress/grafana/provisioning/datasources/datasource.yml"
+        mode: '0644'
+      become: yes
+
+    - name: Копирование конфигурации дашбордов Grafana
+      ansible.builtin.template:
+        src: "templates/grafana/dashboards/dashboards.yml.j2"
+        dest: "/opt/wordpress/grafana/provisioning/dashboards/dashboards.yml"
+        mode: '0644'
+      become: yes
+
+    - name: Копирование JSON-файла дашборда MySQL Overview
+      ansible.builtin.copy:
+        src: "files/grafana/provisioning/dashboards/mysql_overview.json"
+        dest: "/opt/wordpress/grafana/provisioning/dashboards/mysql_overview.json"
+        mode: '0644'
+      become: yes
+
+    - name: Копирование JSON-файла дашборда Node Exporter Full
+      ansible.builtin.copy:
+        src: "files/grafana/provisioning/dashboards/node_exporter_full.json"
+        dest: "/opt/wordpress/grafana/provisioning/dashboards/node_exporter_full.json"
+        mode: '0644'
+      become: yes
+
+    - name: Копирование конфигурации mysql_master_exporter
+      ansible.builtin.template:
+        src: templates/exporter.my.cnf.j2
+        dest: /opt/wordpress/config/master_exporter.my.cnf
+        mode: '0644'
+      vars:
+        mysql_exporter_user: exporter
+        mysql_server_host: mysql_master
+
+    - name: Копирование конфигурации mysql_replica_exporter
+      ansible.builtin.template:
+        src: templates/exporter.my.cnf.j2
+        dest: /opt/wordpress/config/replica_exporter.my.cnf
+        mode: '0644'
+      vars:
+        mysql_exporter_user: exporter
+        mysql_server_host: mysql_replica
+
+    - name: Копирование docker-compose.yml (для всего стека)
+      ansible.builtin.template:
+        src: "docker-compose.yml.j2"
+        dest: "/opt/wordpress/docker-compose.yml"
+        mode: '0644'
+
+    - name: Запуск MySQL и WordPress контейнеров с Docker Compose
+      community.docker.docker_compose_v2:
+        project_src: /opt/wordpress
+        state: present
+        pull: 'always'
+        recreate: 'always'
+        remove_orphans: yes
+        wait: yes
+        wait_timeout: 600
+      become: yes
+
+    - name: Ожидание доступности MySQL Master (после Compose)
+      community.mysql.mysql_info:
+        login_user: ansible_admin
+        login_password: "{{ ansible_pass }}"
+        login_host: localhost
+        login_port: 3306
+      register: mysql_master_reachable
+      until: mysql_master_reachable is success
+      retries: 30
+      delay: 5
+      become: yes
+
+    - name: Создание пользователя для репликации на Мастере
+      community.mysql.mysql_user:
+        name: replicator
+        password: "{{ replication_password }}"
+        priv: "*.*:REPLICATION SLAVE"
+        host: '%'
+        state: present
+        login_user: ansible_admin
+        login_password: "{{ ansible_pass }}"
+        login_host: localhost
+        login_port: 3306
+      become: yes
+
+    - name: Запись состояния в бинарный лог (FLUSH LOGS)
+      community.mysql.mysql_query:
+        login_user: ansible_admin
+        login_password: "{{ ansible_pass }}"
+        login_host: 127.0.0.1
+        login_port: 3306
+        query: "FLUSH LOGS;"
+      become: yes
+
+    - name: Получение позиции бинарного лога Мастера (после FLUSH LOGS)
+      community.mysql.mysql_replication:
+        mode: getprimary
+        login_user: ansible_admin
+        login_password: "{{ ansible_pass }}"
+        login_host: localhost
+        login_port: 3306
+      register: master_status_output
+      become: yes
+
+    - name: Сохранение Master Log File и Position в факты (для информации, не для настройки)
+      set_fact:
+        master_log_file: "{{ master_status_output.File }}"
+        master_log_pos: "{{ master_status_output.Position }}"
+      become: yes
+
+    - name: Ожидание доступности MySQL Replica
+      community.mysql.mysql_info:
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: localhost
+        login_port: 3307
+      register: mysql_replica_reachable
+      until: mysql_replica_reachable is success
+      retries: 30
+      delay: 10
+      become: yes
+
+    - name: Настройка репликации на Replica (CHANGE PRIMARY TO с Auto-Position)
+      community.mysql.mysql_replication:
+        mode: changeprimary
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: localhost
+        login_port: 3307
+        primary_host: 'mysql_master'
+        primary_user: 'replicator'
+        primary_password: "{{ replication_password }}"
+        primary_port: 3306
+        primary_auto_position: true
+      become: yes
+
+    - name: Запуск репликации на Replica (START REPLICA)
+      community.mysql.mysql_replication:
+        mode: startreplica
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: localhost
+        login_port: 3307
+      become: yes
+
+    - name: Проверка статуса репликации на Replica (GET REPLICA)
+      community.mysql.mysql_replication:
+        mode: getreplica
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: localhost
+        login_port: 3307
+      register: replica_status
+      until:
+        - replica_status.Slave_IO_Running == 'Yes'
+        - replica_status.Slave_SQL_Running == 'Yes'
+        - replica_status.Seconds_Behind_Master is defined and replica_status.Seconds_Behind_Master | string == '0'
+      retries: 20
+      delay: 5
+      become: yes
