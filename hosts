@@ -1,0 +1,33 @@
+# хост вынес на виртуальную машину в YandexCloud
+# вот ssh-ключ для доступа к машине
+# {public-key} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILemYQ7xnQk4JbO1tF2VS//Mx6nffvUd5pzzk7yY6YOl Yandex.Cloud
+# {private-key} 
+#-----BEGIN OPENSSH PRIVATE KEY-----
+#b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+#QyNTUxOQAAACC3pmEO8Z0JOCWztbRdlUv/zMep3371Heac85O8mOmDpQAAAJDTN8GJ0zfB
+#iQAAAAtzc2gtZWQyNTUxOQAAACC3pmEO8Z0JOCWztbRdlUv/zMep3371Heac85O8mOmDpQ
+#AAAEC2bVvJJfUdpGW83AAmsO+TCaFy6q1cOtedN+8W1YwMULemYQ7xnQk4JbO1tF2VS//M
+#x6nffvUd5pzzk7yY6YOlAAAADFlhbmRleC5DbG91ZAE=                 
+#-----END OPENSSH PRIVATE KEY-----
+
+# на второй машине точно такой же ssh-ключ
+# {public-key} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILemYQ7xnQk4JbO1tF2VS//Mx6nffvUd5pzzk7yY6YOl Yandex.Cloud
+# {private-key}
+#-----BEGIN OPENSSH PRIVATE KEY-----    
+#b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+#QyNTUxOQAAACC3pmEO8Z0JOCWztbRdlUv/zMep3371Heac85O8mOmDpQAAAJDTN8GJ0zfB
+#iQAAAAtzc2gtZWQyNTUxOQAAACC3pmEO8Z0JOCWztbRdlUv/zMep3371Heac85O8mOmDpQ
+#AAAEC2bVvJJfUdpGW83AAmsO+TCaFy6q1cOtedN+8W1YwMULemYQ7xnQk4JbO1tF2VS//M
+#x6nffvUd5pzzk7yY6YOlAAAADFlhbmRleC5DbG91ZAE=                 
+#-----END OPENSSH PRIVATE KEY-----
+
+# в данном случае я сделал деплой на двух машинах, а не через докер компоуз, машины тоже вручную настроил как в лекции вы показали
+
+[master]
+158.160.84.186 ansible_user=vald3mar ansible_become_method=sudo ansible_become_pass=admin ansible_ssh_private_key_file=~/.ssh/yandex_cloud
+
+[slave]
+89.169.137.78 ansible_user=vald3mar ansible_become_method=sudo ansible_become_pass=admin ansible_ssh_private_key_file=~/.ssh/yandex_cloud
+
+[all:vars]
+ansible_python_interpreter=/usr/bin/python3

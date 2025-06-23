@@ -1,2 +1,1 @@
-# IFMO_DistributedComputing_for_DevOps
-Distributed Computing course for DevOps 2025
+Переделал подход к развертыванию WordPress: теперь использую простой Ansible-плейбук без docker-compose и шаблонов, добавил роли `mysql` и `wordpress`, вынес параметры в `group_vars`. (также есть фикс для 1 лабораторной где я учел ваши правки, многое постарался интегрировать и в этой лабораторной работе)
