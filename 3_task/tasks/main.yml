@@ -1,0 +1,143 @@
+---
+- name: Установка PyMySQL для работы с MySQL
+  ansible.builtin.package:
+    name: python3-pymysql
+    state: present
+  become: true
+
+- name: Создание директории мониторинга
+  ansible.builtin.file:
+    path: "{{ monitoring_dir }}"
+    mode: '0750'
+    state: directory
+
+- name: Создание директорий для конфигурации
+  ansible.builtin.file:
+    path: "{{ monitoring_dir }}/{{ item }}"
+    mode: '0750'
+    state: directory
+  loop:
+    - prometheus
+    - grafana/provisioning/datasources
+    - grafana/provisioning/dashboards
+
+- name: Проверка запущенных MySQL контейнеров
+  community.docker.docker_container_info:
+    name: "{{ item }}"
+  register: mysql_containers_status
+  loop:
+    - mysql-master
+    - mysql-replica
+  failed_when: false
+
+- name: Получение информации о сетях Docker
+  community.docker.docker_network_info:
+    name: wordpress_network
+  register: network_info
+  failed_when: false
+
+- name: Создание сети wordpress_network если она не существует
+  community.docker.docker_network:
+    name: wordpress_network
+    driver: bridge
+  when: not network_info.exists
+
+- name: Создание конфигурационного файла Prometheus
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "{{ monitoring_dir }}/prometheus/prometheus.yml"
+    mode: '0644'
+  notify: restart prometheus
+
+- name: Создание конфигурации источников данных для Grafana
+  ansible.builtin.template:
+    src: grafana-datasources.yml.j2
+    dest: "{{ monitoring_dir }}/grafana/provisioning/datasources/prometheus.yml"
+    mode: '0644'
+
+- name: Создание конфигурации дашбордов для Grafana
+  ansible.builtin.template:
+    src: grafana-dashboards.yml.j2
+    dest: "{{ monitoring_dir }}/grafana/provisioning/dashboards/dashboards.yml"
+    mode: '0644'
+
+- name: Остановка существующих контейнеров мониторинга
+  community.docker.docker_compose_v2:
+    project_src: "{{ monitoring_dir }}"
+    state: absent
+  failed_when: false
+
+- name: Создание Docker Compose файла для мониторинга
+  ansible.builtin.template:
+    src: docker-compose-monitoring.yml.j2
+    dest: "{{ monitoring_dir }}/docker-compose.yml"
+    mode: '0644'
+
+- name: Запуск стека мониторинга
+  community.docker.docker_compose_v2:
+    project_src: "{{ monitoring_dir }}"
+    state: present
+  register: monitoring_result
+
+- name: Ожидание готовности Grafana
+  ansible.builtin.wait_for:
+    port: "{{ grafana_port }}"
+    host: "{{ ansible_default_ipv4.address }}"
+    delay: 10
+    timeout: 60
+
+- name: Ожидание готовности Prometheus
+  ansible.builtin.wait_for:
+    port: "{{ prometheus_port }}"
+    host: "{{ ansible_default_ipv4.address }}"
+    delay: 5
+    timeout: 30
+
+- name: Создание пользователя MySQL для экспорта метрик на master
+  community.mysql.mysql_user:
+    login_host: localhost
+    login_port: 3306
+    login_user: root
+    login_password: "{{ db_pass }}"
+    name: "{{ mysql_exporter_user }}"
+    password: "{{ mysql_exporter_password }}"
+    priv: "PROCESS,REPLICATION CLIENT,SELECT:*.*"
+    host: '%'
+    state: present
+  when: mysql_containers_status.results[0].exists and mysql_containers_status.results[0].container.State.Status == "running"
+  failed_when: false
+
+- name: Создание пользователя MySQL для экспорта метрик на replica
+  community.mysql.mysql_user:
+    login_host: localhost
+    login_port: 3307
+    login_user: root
+    login_password: "{{ db_pass }}"
+    name: "{{ mysql_exporter_user }}"
+    password: "{{ mysql_exporter_password }}"
+    priv: "PROCESS,REPLICATION CLIENT,SELECT:*.*"
+    host: '%'
+    state: present
+  when: mysql_containers_status.results[1].exists and mysql_containers_status.results[1].container.State.Status == "running"
+  failed_when: false
+
+
+- name: Вывод информации о MySQL контейнерах
+  ansible.builtin.debug:
+    msg: |
+      MySQL Master: {{ 'Running' if mysql_containers_status.results[0].exists
+      and mysql_containers_status.results[0].container.State.Status == "running" else 'Not running' }}
+      MySQL Replica: {{ 'Running' if mysql_containers_status.results[1].exists
+      and mysql_containers_status.results[1].container.State.Status == "running" else 'Not running' }}
+      Note: If MySQL containers are not running, start them first with playbook1.yml or playbook2.yml
+
+- name: Импорт MySQL Exporter Dashboard через API
+  community.grafana.grafana_dashboard:
+    grafana_url: "http://{{ ansible_default_ipv4.address }}:{{ grafana_port }}"
+    grafana_user: "{{ grafana_admin_user }}"
+    grafana_password: "{{ grafana_admin_password }}"
+    dashboard_id: "14057"
+    state: present
+    overwrite: true
+  retries: 3
+  delay: 10

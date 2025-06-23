@@ -1,0 +1,38 @@
+---
+project_dir: /home/{{ ansible_user }}/wordpress-galera
+
+is_wordpress: true
+wordpress_port: 9000
+wp_version: latest
+wp_db_user: wordpress_user
+wp_db_password: change_me_please
+wordpress_db_name: wordpress
+
+db_pass: root_password_change_me
+galera_cluster_name: wordpress_galera_cluster
+galera_sst_user: sstuser
+galera_sst_password: sstpass
+
+# Узлы Galera кластера
+galera_nodes:
+  - name: galera-node1
+    port: 3306
+  - name: galera-node2
+    port: 3307
+  - name: galera-node3
+    port: 3308
+  - name: galera-node4
+    port: 3309
+  - name: galera-node5
+    port: 3310
+
+loadbalancer: haproxy-lb
+haproxy_stats_port: 8404
+haproxy_stats_user: admin
+haproxy_stats_password: admin123
+haproxy_external_port: 3320
+
+monitoring_url: "http://{{ ansible_default_ipv4.address }}:3000"
+mysql_exporter_base_port: 9110
+
+galera_cluster_address: "gcomm://{% for node in galera_nodes %}{{ node.name }}{% if not loop.last %},{% endif %}{% endfor %}"
