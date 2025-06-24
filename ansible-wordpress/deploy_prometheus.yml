@@ -1,0 +1,136 @@
+---
+- name: Развертывание Prometheus через Docker Compose
+  hosts: prometheus_servers
+  become: yes
+  vars:
+    db_user: "wordpress"
+    db_password: "wordpress"
+    exporter_user: "exporter"
+    exporter_password: "exporter"
+    grafana_password: "grafana"
+    compose_file_path: "/home/{{ ansible_ssh_user }}/prometheus/docker-compose.yml"
+    prometheus_dir: "/home/{{ ansible_ssh_user }}/prometheus"
+
+  tasks:
+    - name: Проверка, что Docker запущен
+      service:
+        name: docker
+        state: started
+
+    - name: Создание директории для Prometheus
+      file:
+        path: "{{ prometheus_dir }}"
+        state: directory
+
+    - name: Создание конфигурационного файла Prometheus
+      copy:
+        dest: "{{ prometheus_dir }}/prometheus.yml"
+        content: |
+          global:
+            scrape_interval: 15s
+          scrape_configs:
+            - job_name: 'prometheus'
+              static_configs:
+                - targets: ['localhost:9090']
+            - job_name: 'mysql_master'
+              static_configs:
+                - targets: ['mysql_exporter_master:9104']
+            - job_name: 'mysql_slave'
+              static_configs:
+                - targets: ['mysql_exporter_slave:9104']          
+          
+
+    - name: Создание файла конфигурации .my.cnf для mysqld_exporter
+      copy:
+        dest: "{{ prometheus_dir }}/.master.my.cnf"
+        content: |
+          [client]
+          user={{ exporter_user }}
+          password={{ exporter_password }}
+          host=db_master
+
+    - name: Создание файла конфигурации .my.cnf для mysqld_exporter
+      copy:
+        dest: "{{ prometheus_dir }}/.slave.my.cnf"
+        content: |
+          [client]
+          user={{ exporter_user }}
+          password={{ exporter_password }}
+          host=db_slave
+
+    - name: Создание пользователя для MySQL Exporter
+      community.mysql.mysql_user:
+        login_user: root
+        login_password: "{{ db_password }}"
+        login_port: 3306
+        name: "{{ exporter_user }}"
+        password: "{{ exporter_password }}"
+        host: "%"
+        priv: "*.*:PROCESS,REPLICATION CLIENT,SELECT"
+        state: present
+
+    - name: Копирование datasource.yaml
+      copy:
+        src: "files/datasource.yml"
+        dest: "{{ prometheus_dir }}/datasource.yml"
+    - name: Копирование dashboard.json
+      copy:
+        src: "files/dashboard.json"
+        dest: "{{ prometheus_dir }}/dashboard.json"
+    - name: Копирование dashboard.yml
+      copy:
+        src: "files/dashboard.yml"
+        dest: "{{ prometheus_dir }}/dashboard.yml"
+    - name: Создание файла docker-compose.yml
+      copy:
+        dest: "{{ compose_file_path }}"
+        content: |
+          version: '3'
+          services:
+            prometheus:
+              image: prom/prometheus
+              volumes:
+                - ./prometheus.yml:/etc/prometheus/prometheus.yml
+              ports:
+                - "9090:9090"
+              networks:
+                - local_network
+            mysql_exporter_master:
+              image: prom/mysqld-exporter
+              volumes:
+                - {{ prometheus_dir }}/.master.my.cnf:/etc/.my.cnf:ro
+              command: ["--config.my-cnf=/etc/.my.cnf"]          
+              ports:
+                - "9104:9104"
+              networks:
+                - local_network
+            mysql_exporter_slave:
+              image: prom/mysqld-exporter
+              volumes:
+                - {{ prometheus_dir }}/.slave.my.cnf:/etc/.my.cnf:ro
+              command: ["--config.my-cnf=/etc/.my.cnf"]          
+              ports:
+                - "9105:9104"
+              networks:
+                - local_network
+            grafana:
+              image: grafana/grafana
+              ports:
+                - "3000:3000"
+              depends_on:
+                - prometheus
+              environment:
+                - GF_SECURITY_ADMIN_PASSWORD={{ grafana_password }}
+              volumes:
+                - ./datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml 
+                - ./dashboard.json:/etc/grafana/provisioning/dashboards/dashboard.json 
+                - ./dashboard.yml:/etc/grafana/provisioning/dashboards/dashboard.yml 
+              networks:
+                - local_network
+          networks:
+            local_network:
+              external: true
+    - name: Запуск Docker образов
+      community.docker.docker_compose_v2:
+        project_src: "{{ prometheus_dir }}"
+        files: "{{ compose_file_path }}"
