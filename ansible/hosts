@@ -1,0 +1,9 @@
+[all]
+backend    ansible_host=192.168.1.71    ansible_ssh_private_key_file=~/.ssh/id_rsa    ansible_user=evgeny
+replica    ansible_host=192.168.1.73    ansible_ssh_private_key_file=~/.ssh/id_rsa    ansible_user=evgeny
+
+[app]
+backend    ansible_host=192.168.1.71    ansible_ssh_private_key_file=~/.ssh/id_rsa    ansible_user=evgeny
+
+[slave]
+replica    ansible_host=192.168.1.73    ansible_ssh_private_key_file=~/.ssh/id_rsa    ansible_user=evgeny
