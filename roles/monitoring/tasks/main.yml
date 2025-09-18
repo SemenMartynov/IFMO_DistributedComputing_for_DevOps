@@ -13,7 +13,7 @@
     - { path: "{{ monitoring_root }}/grafana/provisioning" }
     - { path: "{{ monitoring_root }}/grafana/provisioning/datasources" }
     - { path: "{{ monitoring_root }}/grafana/provisioning/dashboards" }
-    - { path: "{{ monitoring_root }}/mysqld_exporter" , mode: "0750" }
+    - { path: "{{ monitoring_root }}/mysqld_exporter", mode: "0750" }
 
 - name: Ensure Prometheus data dir ownership for UID 65534
   ansible.builtin.file:
