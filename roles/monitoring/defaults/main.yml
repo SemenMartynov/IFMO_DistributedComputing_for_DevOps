@@ -1,0 +1,16 @@
+monitoring_root: /opt/monitoring
+
+monitoring_prometheus_image: "prom/prometheus:v2.54.1"
+monitoring_alertmanager_image: "prom/alertmanager:v0.27.0"
+monitoring_grafana_image: "grafana/grafana:10.4.3"
+monitoring_node_exporter_image: "prom/node-exporter:v1.8.2"
+monitoring_mysqld_exporter_image: "prom/mysqld-exporter:v0.15.1"
+monitoring_blackbox_exporter_image: "prom/blackbox-exporter:v0.25.0"
+
+monitoring_prometheus_port: "{{ prometheus_port | default(9090) }}"
+monitoring_alertmanager_port: "{{ alertmanager_port | default(9093) }}"
+monitoring_grafana_port: "{{ grafana_port | default(3000) }}"
+monitoring_node_exporter_port: "{{ node_exporter_port | default(9100) }}"
+monitoring_mysql_exporter_primary_port: "{{ mysql_exporter_primary_port | default(9104) }}"
+monitoring_mysql_exporter_replica_port: "{{ mysql_exporter_replica_port | default(9105) }}"
+monitoring_blackbox_exporter_port: "{{ blackbox_exporter_port | default(9115) }}"

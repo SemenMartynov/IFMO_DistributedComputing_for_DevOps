@@ -1,0 +1,156 @@
+- name: Ensure directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ monitoring_root }}"
+    - "{{ monitoring_root }}/prometheus"
+    - "{{ monitoring_root }}/prometheus/rules"
+    - "{{ monitoring_root }}/alertmanager"
+    - "{{ monitoring_root }}/grafana"
+    - "{{ monitoring_root }}/grafana/provisioning"
+    - "{{ monitoring_root }}/grafana/provisioning/datasources"
+    - "{{ monitoring_root }}/grafana/provisioning/dashboards"
+
+- name: Create MySQL exporter user on PRIMARY
+  community.mysql.mysql_user:
+    name: "{{ db_exporter_user }}"
+    host: "%"
+    password: "{{ db_exporter_password }}"
+    priv: "*.*:PROCESS, REPLICATION CLIENT, SELECT"
+    state: present
+    login_host: "{{ db_cluster_mysql_login_host_primary | default('127.0.0.1') }}"
+    login_port: "{{ db_cluster_mysql_login_port_primary | default(3306) }}"
+    login_user: "{{ mysql_login_user | default('root') }}"
+    login_password: "{{ db_root_password }}"
+  tags: ['mysql', 'monitoring']
+
+- name: Template Prometheus config
+  ansible.builtin.template:
+    src: "prometheus.yml"
+    dest: "{{ monitoring_root }}/prometheus/prometheus.yml"
+    mode: "0644"
+
+- name: Template Prometheus rules
+  ansible.builtin.template:
+    src: "rules/alert_rules.yml"
+    dest: "{{ monitoring_root }}/prometheus/rules/alert_rules.yml"
+    mode: "0644"
+
+- name: Template Alertmanager config
+  ansible.builtin.template:
+    src: "alertmanager.yml"
+    dest: "{{ monitoring_root }}/alertmanager/alertmanager.yml"
+    mode: "0644"
+
+- name: Template Grafana datasource
+  ansible.builtin.template:
+    src: "grafana/provisioning/datasources/prometheus.yml"
+    dest: "{{ monitoring_root }}/grafana/provisioning/datasources/prometheus.yml"
+    mode: "0644"
+
+- name: Run node-exporter
+  community.docker.docker_container:
+    name: node-exporter
+    image: "{{ monitoring_node_exporter_image }}"
+    state: started
+    restart_policy: always
+    network_mode: host
+    pid_mode: host
+    command:
+      - "--path.rootfs=/host"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($|/)"
+    volumes:
+      - "/:/host:ro,rslave"
+
+- name: Run mysqld-exporter for PRIMARY
+  community.docker.docker_container:
+    name: mysqld-exporter-primary
+    image: "{{ monitoring_mysqld_exporter_image }}"
+    state: started
+    restart_policy: always
+    network_mode: host
+    env:
+      DATA_SOURCE_NAME: "{{ db_exporter_user }}:{{ db_exporter_password }}@(127.0.0.1:{{ db_cluster_mysql_login_port_primary | default(3306) }})/"
+    command:
+      - "--web.listen-address=:{{ monitoring_mysql_exporter_primary_port }}"
+
+- name: Run mysqld-exporter for REPLICA
+  community.docker.docker_container:
+    name: mysqld-exporter-replica
+    image: "{{ monitoring_mysqld_exporter_image }}"
+    state: started
+    restart_policy: always
+    network_mode: host
+    env:
+      DATA_SOURCE_NAME: "{{ db_exporter_user }}:{{ db_exporter_password }}@(127.0.0.1:{{ db_cluster_mysql_login_port_replica | default(3307) }})/"
+    command:
+      - "--web.listen-address=:{{ monitoring_mysql_exporter_replica_port }}"
+
+- name: Run blackbox-exporter
+  community.docker.docker_container:
+    name: blackbox-exporter
+    image: "{{ monitoring_blackbox_exporter_image }}"
+    state: started
+    restart_policy: always
+    network_mode: host
+
+- name: Run Alertmanager
+  community.docker.docker_container:
+    name: alertmanager
+    image: "{{ monitoring_alertmanager_image }}"
+    state: started
+    restart_policy: always
+    network_mode: host
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+    volumes:
+      - "{{ monitoring_root }}/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml"
+
+- name: Run Prometheus
+  community.docker.docker_container:
+    name: prometheus
+    image: "{{ monitoring_prometheus_image }}"
+    state: started
+    restart_policy: always
+    network_mode: host
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    volumes:
+      - "{{ monitoring_root }}/prometheus:/etc/prometheus"
+      - "{{ monitoring_root }}/prometheus:/prometheus"
+
+- name: Run Grafana
+  community.docker.docker_container:
+    name: grafana
+    image: "{{ monitoring_grafana_image }}"
+    state: started
+    restart_policy: always
+    network_mode: host
+    env:
+      GF_SECURITY_ADMIN_USER: "{{ grafana_admin_user }}"
+      GF_SECURITY_ADMIN_PASSWORD: "{{ grafana_admin_password }}"
+    volumes:
+      - "{{ monitoring_root }}/grafana:/var/lib/grafana"
+      - "{{ monitoring_root }}/grafana/provisioning:/etc/grafana/provisioning"
+
+- name: Wait Prometheus ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ monitoring_prometheus_port }}/-/ready"
+    status_code: 200
+  register: monitoring_prom_ready
+  until: monitoring_prom_ready.status == 200
+  retries: 20
+  delay: 3
+
+- name: Wait Grafana login page
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ monitoring_grafana_port }}/login"
+    status_code: 200
+  register: monitoring_graf_ready
+  until: monitoring_graf_ready.status == 200
+  retries: 20
+  delay: 3

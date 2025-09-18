@@ -1,0 +1,31 @@
+{% raw %}
+groups:
+  - name: infra
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Instance down"
+          description: "{{ $labels.job }} on {{ $labels.instance }} is down"
+
+      - alert: MySQLExporterDown
+        expr: up{job=~"mysql-primary|mysql-replica"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "MySQL exporter down"
+          description: "Exporter {{ $labels.job }} on {{ $labels.instance }} is not scraping"
+
+      - alert: MySQLReplicationLag
+        expr: mysql_slave_status_seconds_behind_master > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Replication lag"
+          description: "Lag {{ $value }}s on {{ $labels.instance }}"
+{% endraw %}

@@ -1,8 +1,20 @@
----
-- name: Home work 3
+- name: Deploy monitoring for WP MariaDB cluster
   hosts: carrier
-  tasks:
-    - name: Display Configuration Variables
+  gather_facts: true
+  become: true
+
+  pre_tasks:
+    - name: Target
+      ansible.builtin.debug:
+        msg: "Target {{ inventory_hostname }} {{ ansible_host }}"
+
+  roles:
+    - role: monitoring
+      tags: ['monitoring']
+
+  post_tasks:
+    - name: Print URLs
       ansible.builtin.debug:
         msg:
-          - "monitoring_url: {{ monitoring_url }}" # monitoring url including port
+          - "Prometheus {{ prometheus_url }}"
+          - "Grafana {{ monitoring_url }}"

@@ -14,7 +14,7 @@ wp_image: wordpress:6.6-apache
 
 # Порты приложения и БД
 wordpress_port: 8080
-# Публикуем MySQL только на loopback ВМ, чтобы модули community.mysql коннектились локально
+# Публикуем MySQL только на loopback ВМ
 db_primary_bind: "127.0.0.1:3306:3306"
 db_replica_bind: "127.0.0.1:3307:3306"
 
@@ -31,9 +31,33 @@ wp_volume: wp_data
 db_primary_volume: db_primary_data
 db_replica_volume: db_replica_data
 
-# Параметры подключения модулей community.mysql (работают на target-хосте)
+# Параметры подключения модулей community.mysql (на target-хосте)
 mysql_login_host_primary: 127.0.0.1
 mysql_login_port_primary: 3306
 mysql_login_host_replica: 127.0.0.1
 mysql_login_port_replica: 3307
 mysql_login_user: root
+
+# Для экспортеров (используются в роли мониторинга)
+db_cluster_mysql_login_host_primary: "127.0.0.1"
+db_cluster_mysql_login_port_primary: 3306
+db_cluster_mysql_login_port_replica: 3307
+
+# Monitoring
+monitoring_root: /opt/monitoring
+prometheus_port: 9090
+alertmanager_port: 9093
+grafana_port: 3000
+node_exporter_port: 9100
+mysql_exporter_primary_port: 9104
+mysql_exporter_replica_port: 9105
+blackbox_exporter_port: 9115
+
+grafana_admin_user: admin
+grafana_admin_password: "admin12345"
+db_exporter_user: exporter
+db_exporter_password: "exporter_password_change_me"
+
+# URLы мониторинга
+monitoring_url: "http://{{ hostvars[inventory_hostname].ansible_host }}:{{ grafana_port }}"
+prometheus_url: "http://{{ hostvars[inventory_hostname].ansible_host }}:{{ prometheus_port }}"
