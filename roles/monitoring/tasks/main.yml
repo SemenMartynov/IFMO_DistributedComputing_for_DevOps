@@ -1,17 +1,37 @@
 - name: Ensure directories
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ item.path }}"
     state: directory
-    mode: "0755"
+    mode: "{{ item.mode | default('0755') }}"
   loop:
-    - "{{ monitoring_root }}"
-    - "{{ monitoring_root }}/prometheus"
-    - "{{ monitoring_root }}/prometheus/rules"
-    - "{{ monitoring_root }}/alertmanager"
-    - "{{ monitoring_root }}/grafana"
-    - "{{ monitoring_root }}/grafana/provisioning"
-    - "{{ monitoring_root }}/grafana/provisioning/datasources"
-    - "{{ monitoring_root }}/grafana/provisioning/dashboards"
+    - { path: "{{ monitoring_root }}" }
+    - { path: "{{ monitoring_root }}/prometheus" }                 # конфиги
+    - { path: "{{ monitoring_root }}/prometheus/rules" }
+    - { path: "{{ monitoring_prom_data_dir | default('/opt/monitoring/prometheus-data') }}", mode: "0775" }  # данные
+    - { path: "{{ monitoring_root }}/alertmanager" }
+    - { path: "{{ monitoring_root }}/grafana" }
+    - { path: "{{ monitoring_root }}/grafana/provisioning" }
+    - { path: "{{ monitoring_root }}/grafana/provisioning/datasources" }
+    - { path: "{{ monitoring_root }}/grafana/provisioning/dashboards" }
+    - { path: "{{ monitoring_root }}/mysqld_exporter" , mode: "0750" }
+
+- name: Ensure Prometheus data dir ownership for UID 65534
+  ansible.builtin.file:
+    path: "{{ monitoring_prom_data_dir | default('/opt/monitoring/prometheus-data') }}"
+    state: directory
+    owner: 65534
+    group: 65534
+    mode: "0775"
+    recurse: true
+
+- name: Ensure Grafana data dir ownership for UID 472
+  ansible.builtin.file:
+    path: "{{ monitoring_root }}/grafana"
+    state: directory
+    owner: 472
+    group: 472
+    mode: "0775"
+    recurse: true
 
 - name: Create MySQL exporter user on PRIMARY
   community.mysql.mysql_user:
@@ -50,6 +70,12 @@
     dest: "{{ monitoring_root }}/grafana/provisioning/datasources/prometheus.yml"
     mode: "0644"
 
+- name: Write mysqld_exporter .my.cnf
+  ansible.builtin.template:
+    src: "mysqld_exporter_my_cnf.j2"
+    dest: "{{ monitoring_root }}/mysqld_exporter/.my.cnf"
+    mode: "0600"
+
 - name: Run node-exporter
   community.docker.docker_container:
     name: node-exporter
@@ -71,10 +97,12 @@
     state: started
     restart_policy: always
     network_mode: host
-    env:
-      DATA_SOURCE_NAME: "{{ db_exporter_user }}:{{ db_exporter_password }}@(127.0.0.1:{{ db_cluster_mysql_login_port_primary | default(3306) }})/"
+    volumes:
+      - "{{ monitoring_root }}/mysqld_exporter:/etc/mysqld_exporter:ro"
     command:
       - "--web.listen-address=:{{ monitoring_mysql_exporter_primary_port }}"
+      - "--config.my-cnf=/etc/mysqld_exporter/.my.cnf"
+      - "--mysqld.address=127.0.0.1:{{ db_cluster_mysql_login_port_primary | default(3306) }}"
 
 - name: Run mysqld-exporter for REPLICA
   community.docker.docker_container:
@@ -83,10 +111,12 @@
     state: started
     restart_policy: always
     network_mode: host
-    env:
-      DATA_SOURCE_NAME: "{{ db_exporter_user }}:{{ db_exporter_password }}@(127.0.0.1:{{ db_cluster_mysql_login_port_replica | default(3307) }})/"
+    volumes:
+      - "{{ monitoring_root }}/mysqld_exporter:/etc/mysqld_exporter:ro"
     command:
       - "--web.listen-address=:{{ monitoring_mysql_exporter_replica_port }}"
+      - "--config.my-cnf=/etc/mysqld_exporter/.my.cnf"
+      - "--mysqld.address=127.0.0.1:{{ db_cluster_mysql_login_port_replica | default(3307) }}"
 
 - name: Run blackbox-exporter
   community.docker.docker_container:
@@ -120,8 +150,8 @@
       - "--storage.tsdb.path=/prometheus"
       - "--web.enable-lifecycle"
     volumes:
-      - "{{ monitoring_root }}/prometheus:/etc/prometheus"
-      - "{{ monitoring_root }}/prometheus:/prometheus"
+      - "{{ monitoring_root }}/prometheus:/etc/prometheus:ro"
+      - "{{ monitoring_prom_data_dir | default('/opt/monitoring/prometheus-data') }}:/prometheus"
 
 - name: Run Grafana
   community.docker.docker_container:
@@ -135,7 +165,7 @@
       GF_SECURITY_ADMIN_PASSWORD: "{{ grafana_admin_password }}"
     volumes:
       - "{{ monitoring_root }}/grafana:/var/lib/grafana"
-      - "{{ monitoring_root }}/grafana/provisioning:/etc/grafana/provisioning"
+      - "{{ monitoring_root }}/grafana/provisioning:/etc/grafana/provisioning:ro"
 
 - name: Wait Prometheus ready
   ansible.builtin.uri:
