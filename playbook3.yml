@@ -16,7 +16,7 @@
         - "{{ prometheus_dir }}"
         - "{{ grafana_dir }}"
         - "{{ grafana_dir }}/dashboards"
-        - "{{ grafana_dir }}/variables"
+        - "{{ grafana_dir }}/datasources"
 
     - name: Юзер на master для экспортера
       community.mysql.mysql_user:
@@ -35,7 +35,7 @@
         login_user: root
         login_password: "{{ mysql_root_password }}"
         login_host: "{{ ansible_host }}"
-        login_port: "{{ replica_port_host }}"
+        login_port: 3307
         name: "{{ mysql_exporter_user }}"
         password: "{{ mysql_exporter_password }}"
         host: "%"
@@ -100,7 +100,7 @@
 
     - name: Создать сурс для Grafana
       copy:
-        dest: "{{ grafana_dir }}/datasources.yml"
+        dest: "{{ grafana_dir }}/datasources/prometheus.yml"
         content: |
           apiVersion: 1
           datasources:
@@ -118,7 +118,7 @@
 
     - name: Создать конфигурацию дашбордов Grafana
       copy:
-        dest: "{{ grafana_dir }}/dashboards.yml"
+        dest: "{{ grafana_dir }}/dashboards/provider.yml"
         content: |
           apiVersion: 1
           providers:
@@ -129,7 +129,7 @@
               disableDeletion: false
               editable: true
               options:
-                path: /etc/grafana/provisioning/dashboards
+                path: {{ grafana_dir }}/dashboards
 
     - name: Запустить Grafana
       community.docker.docker_container:

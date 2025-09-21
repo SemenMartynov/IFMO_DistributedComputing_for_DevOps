@@ -10,8 +10,8 @@ mysql_repl_user: "repl_user"
 mysql_repl_password: "repl_password"
 replica_container_name: "mysql_slave"
 replica_port_host: 3307
-prometheus_dir: "/opt/prometheus"
-grafana_dir: "/opt/grafana_provisioning"
+prometheus_dir: "/etc/prometheus"
+grafana_dir: "/etc/grafana/provisioning"
 mysql_exporter_user: "exporter"
 mysql_exporter_password: "exporter_pass"
 prometheus_port: 9090
