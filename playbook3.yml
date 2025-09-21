@@ -1,8 +1,144 @@
 ---
 - name: Home work 3
-  hosts: carrier
+  hosts: all
+  gather_facts: yes
+  become: yes
+  vars_files:
+    - pbs-vars.yml
+
   tasks:
-    - name: Display Configuration Variables
-      ansible.builtin.debug:
-        msg:
-          - "monitoring_url: {{ monitoring_url }}" # monitoring url including port
+    - name: Создать директории для Prometheus и Grafana
+      file:
+        path: "{{ item }}"
+        state: directory
+        mode: 0755
+      loop:
+        - "{{ prometheus_dir }}"
+        - "{{ grafana_dir }}"
+        - "{{ grafana_dir }}/dashboards"
+        - "{{ grafana_dir }}/datasources"
+
+    - name: Юзер на master для экспортера
+      community.mysql.mysql_user:
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: "{{ ansible_host }}"
+        login_port: 3306
+        name: "{{ mysql_exporter_user }}"
+        password: "{{ mysql_exporter_password }}"
+        host: "%"
+        priv: "*.*:PROCESS,REPLICATION CLIENT,SELECT"
+        state: present
+
+    - name: Юзер на slave для экспортера
+      community.mysql.mysql_user:
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: "{{ ansible_host }}"
+        login_port: 3307
+        name: "{{ mysql_exporter_user }}"
+        password: "{{ mysql_exporter_password }}"
+        host: "%"
+        priv: "*.*:PROCESS,REPLICATION CLIENT,SELECT"
+        state: present
+
+    - name: Экспортер для master
+      community.docker.docker_container:
+        name: mysqld_exporter_master
+        image: prom/mysqld-exporter:latest
+        networks:
+          - name: "{{ wp_network }}"
+        restart_policy: unless-stopped
+        command:
+          - "--mysqld.username={{ mysql_exporter_user }}:{{ mysql_exporter_password }}"
+          - "--mysqld.address=mysql_master:3306"
+        env:
+          DATA_SOURCE_NAME: "{{ mysql_exporter_user }}:{{ mysql_exporter_password }}@(mysql_master:3306)/"
+        published_ports:
+          - "9104:9104"
+
+    - name: Экспортер для replica
+      community.docker.docker_container:
+        name: mysqld_exporter_replica
+        image: prom/mysqld-exporter:latest
+        networks:
+          - name: "{{ wp_network }}"
+        restart_policy: unless-stopped
+        command:
+          - "--mysqld.username={{ mysql_exporter_user }}:{{ mysql_exporter_password }}"
+          - "--mysqld.address=mysql_slave:3307"
+        env:
+          DATA_SOURCE_NAME: "{{ mysql_exporter_user }}:{{ mysql_exporter_password }}@(mysql_slave:3307)/"
+        published_ports:
+          - "9105:9104"
+
+    - name: Создать prometheus.yml конфигурацию
+      copy:
+        dest: "{{ prometheus_dir }}/prometheus.yml"
+        content: |
+          global:
+            scrape_interval: 15s
+          scrape_configs:
+            - job_name: 'mysql'
+              static_configs:
+                - targets: ['mysqld_exporter_master:9104', 'mysqld_exporter_replica:9105']
+            - job_name: 'wordpress'
+              static_configs:
+                - targets: ['wordpress:80']
+
+    - name: Запустить Prometheus
+      community.docker.docker_container:
+        name: prometheus
+        image: prom/prometheus:latest
+        networks:
+          - name: "{{ wp_network }}"
+        restart_policy: unless-stopped
+        volumes:
+          - "{{ prometheus_dir }}/prometheus.yml:/etc/prometheus/prometheus.yml"
+        published_ports:
+          - "{{ prometheus_port }}:9090"
+
+    - name: Создать сурс для Grafana
+      copy:
+        dest: "{{ grafana_dir }}/datasources/prometheus.yml"
+        content: |
+          apiVersion: 1
+          datasources:
+          - name: Prometheus
+            type: prometheus
+            access: proxy
+            url: http://prometheus:9090
+            isDefault: true
+
+    - name: Скопировать дашборд MySQL
+      copy:
+        src: ./mysql-overview.json
+        dest: "{{ grafana_dir }}/dashboards/mysql-overview.json"
+        mode: '0644'
+
+    - name: Создать конфигурацию дашбордов Grafana
+      copy:
+        dest: "{{ grafana_dir }}/dashboards/provider.yml"
+        content: |
+          apiVersion: 1
+          providers:
+            - name: 'MySQL Dashboards'
+              orgId: 1
+              folder: ''
+              type: file
+              disableDeletion: false
+              editable: true
+              options:
+                path: {{ grafana_dir }}/dashboards
+
+    - name: Запустить Grafana
+      community.docker.docker_container:
+        name: grafana
+        image: grafana/grafana:latest
+        networks:
+          - name: "{{ wp_network }}"
+        restart_policy: unless-stopped
+        volumes:
+          - "{{ grafana_dir }}:/etc/grafana/provisioning"
+        published_ports:
+          - "{{ grafana_port }}:3000"
