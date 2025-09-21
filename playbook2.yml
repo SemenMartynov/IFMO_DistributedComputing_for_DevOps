@@ -1,13 +1,91 @@
 ---
 - name: Home work 2
-  hosts: carrier
+  hosts: all
+  gather_facts: yes
+  become: yes
+  vars_files:
+    - pbs-vars.yml
+
   tasks:
-    - name: Display Configuration Variables
-      ansible.builtin.debug:
-        msg:
-          - "wordpress: {{ is_wordpress }}" # True or False
-          - "wordpress_port: {{ wordpress_port }}" # 80 or 8080 or whatewer
-          - "wordpress_db_name: {{ wordpress_db_name }}" # WP database name
-          - "db_master: {{ db_master }}" # container name
-          - "db_replica: {{ db_replica }}" # container name
-          - "db_pass: {{ db_pass }}" # root password for master and replica
+    - name: Создание конфига для Slave
+      template:
+        src: my-slave.cnf.j2
+        dest: "{{ mysql_config_dir }}/my-slave.cnf"
+        mode: 0644
+
+    - name: Запуск MySQL Slave
+      community.docker.docker_container:
+        name: "{{ replica_container_name }}"
+        image: mysql:8.0
+        networks:
+          - name: "{{ wp_network }}"
+        restart_policy: always
+        env:
+          MYSQL_ROOT_PASSWORD: "{{ mysql_root_password }}"
+        volumes:
+          - mysql_slave_data:/var/lib/mysql
+          - "{{ mysql_config_dir }}/my-slave.cnf:/etc/mysql/conf.d/replication.cnf"
+        ports:
+          - "{{ replica_port_host }}:3306"
+        healthcheck:
+          test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+          interval: 5s
+          timeout: 3s
+          retries: 5
+
+    - name: Ожидание готовности Slave
+      wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ replica_port_host }}"
+        timeout: 120
+        delay: 5
+
+    - name: Создаем пользователя репликации на Master
+      community.mysql.mysql_user:
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: "{{ ansible_host }}"
+        login_port: 3306
+        name: "{{ mysql_repl_user }}"
+        password: "{{ mysql_repl_password }}"
+        host: "%"
+        priv: "*.*:REPLICATION SLAVE,REPLICATION CLIENT"
+        state: present
+
+    - name: Настройка репликации на Slave
+      community.mysql.mysql_replication:
+        mode: changeprimary
+        primary_host: "mysql_master"
+        primary_user: "{{ mysql_repl_user }}"
+        primary_password: "{{ mysql_repl_password }}"
+        primary_auto_position: 1
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: "{{ ansible_host }}"
+        login_port: "{{ replica_port_host }}"
+      register: replication_setup
+      until: replication_setup is succeeded
+      retries: 3
+      delay: 5
+
+    - name: Запуск репликации
+      community.mysql.mysql_replication:
+        mode: startreplica
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: "{{ ansible_host }}"
+        login_port: "{{ replica_port_host }}"
+
+    - name: Проверка статуса репликации
+      community.mysql.mysql_replication:
+        mode: getreplica
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+        login_host: "{{ ansible_host }}"
+        login_port: "{{ replica_port_host }}"
+      register: replication_status
+      until:
+        - replication_status.Replica_IO_Running == "Yes"
+        - replication_status.Replica_SQL_Running == "Yes"
+      retries: 15
+      delay: 5
