@@ -49,6 +49,9 @@
         networks:
           - name: "{{ wp_network }}"
         restart_policy: unless-stopped
+        command:
+          - "--mysqld.username={{ mysql_exporter_user }}:{{ mysql_exporter_password }}"
+          - "--mysqld.address=mysql_master:3306"
         env:
           DATA_SOURCE_NAME: "{{ mysql_exporter_user }}:{{ mysql_exporter_password }}@(mysql_master:3306)/"
         published_ports:
@@ -61,6 +64,9 @@
         networks:
           - name: "{{ wp_network }}"
         restart_policy: unless-stopped
+        command:
+          - "--mysqld.username={{ mysql_exporter_user }}:{{ mysql_exporter_password }}"
+          - "--mysqld.address=mysql_slave:3307"
         env:
           DATA_SOURCE_NAME: "{{ mysql_exporter_user }}:{{ mysql_exporter_password }}@(mysql_slave:3307)/"
         published_ports:
