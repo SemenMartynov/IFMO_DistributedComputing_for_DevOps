@@ -1,12 +1,17 @@
 ---
-- name: Home work 1
+- name: Установка Docker и запуск WordPress
   hosts: carrier
+  become: true
+
+  vars_files:
+    - vars/wordpress.yml
+
   tasks:
-    - name: Display Configuration Variables
-      ansible.builtin.debug:
-        msg:
-          - "wordpress: {{ is_wordpress }}" # True or False
-          - "wordpress_port: {{ wordpress_port }}" # 80 or 8080 or whatewer
-          - "wordpress_db_name: {{ wordpress_db_name }}" # WP database name
-          - "db_host: {{ db_host }}" # container name
-          - "db_pass: {{ db_pass }}" # root password
+    - name: Подготовка Docker
+      ansible.builtin.import_tasks: tasks/docker.yml
+
+    - name: Подготовка MySQL
+      ansible.builtin.import_tasks: tasks/mysql.yml
+
+    - name: Подготовка WordPress
+      ansible.builtin.import_tasks: tasks/wordpress.yml

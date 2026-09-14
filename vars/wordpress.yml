@@ -1,0 +1,9 @@
+---
+wordpress_port: 8080
+db_name: wordpress
+db_user: wordpress
+db_password: example
+db_root_password: example
+db_replication_password: replication_example
+mysql_primary_socket_dir: /opt/wordpress/mysql-primary
+mysql_replica_socket_dir: /opt/wordpress/mysql-replica
