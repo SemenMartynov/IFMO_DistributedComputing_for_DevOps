@@ -1,0 +1,25 @@
+---
+mysql_monitoring_user: exporter
+mysql_monitoring_password: monitoring_example
+mysql_exporter_image: prom/mysqld-exporter:v0.17.2
+
+prometheus_image: prom/prometheus:v3.14.0
+prometheus_port: 9090
+
+cadvisor_image: ghcr.io/google/cadvisor:0.60.5
+cadvisor_port: 8081
+
+grafana_image: grafana/grafana:13.2.2
+grafana_port: 3000
+grafana_admin_user: admin
+grafana_admin_password: grafana_example
+
+mysql_exporters:
+  - name: mysql_exporter_primary
+    database_host: wordpress_db
+    socket_dir: "{{ mysql_primary_socket_dir }}"
+    port: 9104
+  - name: mysql_exporter_replica
+    database_host: wordpress_db_replica
+    socket_dir: "{{ mysql_replica_socket_dir }}"
+    port: 9105
